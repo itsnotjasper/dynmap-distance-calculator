@@ -38,72 +38,67 @@ def getOptions(search, data, MRTQuery:bool, MRTline=None):
 
 
 def selector(stdscr, options, data):
-    curses.curs_set(0)  
-    stdscr.keypad(True) 
-        
-        # Initialize color if supported
+    curses.curs_set(0)
+    stdscr.keypad(True)
+
     if curses.has_colors():
         curses.start_color()
         curses.init_pair(1, curses.COLOR_BLACK, curses.COLOR_GREEN)
-        
+
     current_row = 0
     selected = [True] * len(options)
-        
-    if options and options[0].startswith("No matches for"):
-        selectable = False
-    else:
-        selectable = True
+    selectable = not (options and options[0].startswith("No matches for"))
+
+    def get_line(option):
+        try:
+            label = data['roads.a']['lines'][option]['label']
+        except KeyError:
+            label = data['roads.b']['lines'][option]['label']
+        return f"{'[x]' if selected[options.index(option)] else '[ ]'} {option} (Name: {label})"
 
     while True:
-        stdscr.clear()
-        height, width = stdscr.getmaxyx() 
-            # Title
-        title = "↑/↓, Space to toggle, Enter to confirm, q to quit)"
-        if len(title) > width - 1:
-            title = title[:width-1]
-        stdscr.addstr(0, 0, title)
-            
-        try:
-            stdscr.addstr(1, 0, "-" * (width - 1))
-        except curses.error:
-            pass
-            
-        for i in range(len(options)):
-            checkbox = "[x]" if selected[i] else "[ ]"
-            try:
-                label = data['roads.a']['lines'][options[i]]['label']
-            except:
-                label = data['roads.b']['lines'][options[i]]['label']
-            line = f"{checkbox} {options[i]} (Name: {label})"
-            if i == current_row:
-                stdscr.attron(curses.color_pair(1))
-                stdscr.addstr(i + 2, 0, line)
-                stdscr.attroff(curses.color_pair(1))
-            else:
+        stdscr.erase()
+        height, width = stdscr.getmaxyx()
+        usable_rows = max(1, height - 3)  # title, separator, status
 
-                stdscr.attron(curses.A_NORMAL)
-                stdscr.addstr(i + 2, 0, line)
-            
+        title = "↑/↓, Space to toggle, Enter to confirm, q to quit)"
+        stdscr.addnstr(0, 0, title, max(0, width - 1))
+        if width > 1:
+            stdscr.addnstr(1, 0, "-" * (width - 1), width - 1)
+
+        # Keep the selected item visible when the list is taller than the terminal.
+        first_row = max(0, min(current_row - usable_rows + 1,
+                               len(options) - usable_rows))
+        last_row = min(len(options), first_row + usable_rows)
+
+        for row in range(first_row, last_row):
+            line = get_line(options[row])
+            screen_row = row - first_row + 2
+            clipped = line[:max(0, width - 1)]
+            if row == current_row:
+                stdscr.attron(curses.color_pair(1))
+            try:
+                stdscr.addnstr(screen_row, 0, clipped, max(0, width - 1))
+            finally:
+                if row == current_row:
+                    stdscr.attroff(curses.color_pair(1))
+
         status = f"Selected: {sum(selected)}/{len(options)}"
-        stdscr.addstr(height-1, 0, status[:width-1])
-            
+        if len(options) > usable_rows:
+            status += f"  ({first_row + 1}-{last_row}/{len(options)})"
+        stdscr.addnstr(height - 1, 0, status, max(0, width - 1))
         stdscr.refresh()
-            
-            # Handle key input
+
         key = stdscr.getch()
-            
         if key == curses.KEY_UP and current_row > 0:
-                current_row -= 1
+            current_row -= 1
         elif key == curses.KEY_DOWN and current_row < len(options) - 1:
-                current_row += 1
-        elif key == ord(' ') and selectable:
-                selected[current_row] = not selected[current_row]
-        elif key == ord('\n') or key == ord('\r'):
-            if selectable:
-                return [i for i, s in enumerate(selected) if s]
-            else:
-                return []  # No selectable items
-        elif key == ord('q'):
+            current_row += 1
+        elif key == ord(' ') and selectable and options:
+            selected[current_row] = not selected[current_row]
+        elif key in (curses.KEY_ENTER, 10, 13):
+            return [i for i, is_selected in enumerate(selected) if is_selected] if selectable else []
+        elif key in (ord('q'), ord('Q')):
             return None
 
 
